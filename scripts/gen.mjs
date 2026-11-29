@@ -140,10 +140,36 @@ for (const c of cities) {
   page(`cities/${c.Id}`, c.Name, body.join('\n\n'), c.Id);
 }
 
+// ── 전체 목록 페이지 ────────────────────────────────────
+// 첫 화면 카드가 가는 곳 — 갈래마다 표 하나. 옆 목록에서는 각 갈래 맨 위 「전체 목록」이다.
+function listPage(path, title, intro, sections) {
+  const body = [intro, ...sections.map(([head, header, rows]) =>
+    `## ${head}
+
+| ${header.join(' | ')} |
+|${header.map(() => '---').join('|')}|
+${rows.map(r => `| ${r.join(' | ')} |`).join('\n')}`)];
+  page(`${path}/index`, title, body.join('\n\n'), 0, '  label: 전체 목록');
+}
+listPage('discoveries', '발견물', `발견물 ${discoveries.length}가지 — 분류마다 보수 차례입니다.`,
+  DISCOVERY_CATS.map((cat, c) => [cat, ['이름', '보수', '증거품'],
+    discoveries.filter(d => d.Category === c).sort((a, b) => b.Reward - a.Reward)
+      .map(d => [link(discoveryPath(d), d.Name), won(d.Reward), d.ItemId >= 0 && itemById.get(d.ItemId) ? itemById.get(d.ItemId).Name : '']) ]));
+listPage('items', '아이템', `아이템 ${items.length}가지.`,
+  ITEM_CATS.map((cat, c) => [cat, ['이름', '사는 값', '파는 값'],
+    items.filter(i => i.Category === c).map(i => [link(itemPath(i), i.Name), i.BuyList > 0 ? won(i.BuyList) : '', i.SellList > 0 ? won(i.SellList) : '']) ]));
+listPage('sponsors', '후원자', `후원자 ${sponsors.length}명.`,
+  [['전체', ['이름', '도시', '직업', '안목', '재력', '취향'],
+    sponsors.map(s => [link(sponsorPath(s), s.Name), cityName(s.City), s.Job ?? jobOf.get(s.JobCode)?.job ?? '', `${s.Eye}`, won(s.Wealth), bits(s.Tastes, DISCOVERY_CATS).join(' · ')]) ]]);
+const cultures = [...new Set(cities.map(c => c.Culture || '기타'))];
+listPage('cities', '도시', `도시 ${cities.length}곳 — 문화권마다.`,
+  cultures.map(cu => [cu, ['도시', '도서관', '후원자'],
+    cities.filter(c => (c.Culture || '기타') === cu).map(c => [link(`cities/${c.Id}`, c.Name), c.HasLibrary ? '있음' : '', sponsors.filter(s => s.City === c.Id).map(s => s.Name).join(', ')]) ]));
+
 // ── 옆 목록 ─────────────────────────────────────────────
 const group = (label, dirs, names, root) => ({
   label, collapsed: true,
-  items: dirs.map((d, i) => ({ label: names[i], collapsed: true, items: [{ autogenerate: { directory: `${root}/${d}` } }] })),
+  items: [{ label: '전체 목록', link: `/${root}/` }, ...dirs.map((d, i) => ({ label: names[i], collapsed: true, items: [{ autogenerate: { directory: `${root}/${d}` } }] }))],
 });
 const sidebar = [
   { label: '안내', items: [{ label: '처음에', link: '/' }] },
