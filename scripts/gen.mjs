@@ -96,7 +96,7 @@ function areaLatLon(d) {
   const wide = d.X2 - d.X1 > 12 || d.Y2 - d.Y1 > 12;
   if (!wide) return `${ns(latOf((d.Y1 + d.Y2) / 2))} · ${ew(lonOf((d.X1 + d.X2) / 2))}`;
   const lat = [latOf(d.Y2), latOf(d.Y1)].map(v => v.toFixed(0)), lon = [lonOf(d.X1), lonOf(d.X2)].map(v => v.toFixed(0));
-  return `위도 ${lat[0]}~${lat[1]} · 경도 ${lon[0]}~${lon[1]} (넓은 지역)`;
+  return `위도 ${lat[0]}–${lat[1]} · 경도 ${lon[0]}–${lon[1]} (넓은 지역)`;
 }
 
 function page(path, title, body, order, extra = '') {
@@ -305,7 +305,8 @@ for (const p of people) {
       ['나라', nationName(p.t.Nation)],
       ['상태', HIRE[p.Hire] ?? ''],
       ['태어난 해', `${born(p)}년`],
-      ['나와 다니는 해', `${from}~${to}년 (18~60살)`],
+      ['등장 연도', `${from}년 (18살)`],
+      ['물러나는 해', `${to}년 (60살)`],
       ['처음 자리', p.City >= 0 ? `${link(cityPath(p.City), cityName(p.City))} ${p.Building === 4 ? '술집' : p.Building === 5 ? '여관' : ''}` : '떠돌아다님'],
       ['계약금 밑값', p.Fee > 0 ? won(p.Fee) : ''],
     ]),
@@ -365,7 +366,7 @@ const group = (label, dirs, names, root) => ({
   items: [{ label: '전체 목록', link: `/${root}/` }, ...dirs.map((d, i) => ({ label: names[i], collapsed: true, items: [{ autogenerate: { directory: `${root}/${d}` } }] }))],
 });
 const sidebar = [
-  { label: '안내', items: [{ label: '처음에', link: '/' }] },
+  { label: '안내', items: [{ label: '홈', link: '/' }] },
   group('발견물', DISCOVERY_DIRS, DISCOVERY_CATS, 'discoveries'),
   group('아이템', ITEM_DIRS, ITEM_CATS, 'items'),
   group('교역품', GOODS_CATS.map((_, i) => `c${i}`).filter((_, i) => goods.some(g => g.Category === i)),
