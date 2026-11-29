@@ -41,7 +41,17 @@ const imgExists = path => existsSync(join('public/img', path));
 
 // 후원자 얼굴 — 원본은 export_faces.py 가, 더한 것(9000~)은 sync-data.mjs 가 public/img/face 에 둔다.
 const facePath = s => `face/${s.IsFemale ? 'female' : 'male'}-${s.Face}.png`;
-const faceImg = s => imgExists(facePath(s)) ? img(facePath(s), s.Name) : '';
+// 상세 페이지 얼굴은 두 배(160x192)로, 점을 살려 키운다 — 원본 80x96 은 페이지에서 너무 작다.
+const faceImg = s => imgExists(facePath(s))
+  ? `<img src="${BASE}/img/${facePath(s)}" alt="${s.Name}" width="160" height="192" style="image-rendering:pixelated" />`
+  : '';
+
+// 도시는 문화권 폴더 아래에 둔다 — 옆 목록이 문화권 > 도시로 묶인다(요청).
+const CULTURES = [...new Set(cities.map(c => c.Culture || '기타'))];
+const cityPath = id => {
+  const c = cities.find(x => x.Id === id);
+  return `cities/cu${CULTURES.indexOf(c?.Culture || '기타')}/${id}`;
+};
 // 표 · 목록 안에 넣는 작은 얼굴(40x48).
 const faceSmall = s => imgExists(facePath(s))
   ? `<img src="${BASE}/img/${facePath(s)}" alt="" width="40" height="48" style="display:inline-block;vertical-align:middle;margin:0 .4em 0 0;image-rendering:pixelated" />`
@@ -109,7 +119,7 @@ const discoveryPath = d => `discoveries/${DISCOVERY_DIRS[d.Category] ?? 'etc'}/$
 
 // 찾는 곳 — 바다 · 육지 자리면 위도 · 경도, 도시 건물이면 그 도시, 도시에 들어서면 찾는 것이면 그 도시다.
 function placeOf(d, linked = true) {
-  const cityRef = c => linked ? link(`cities/${c.Id}`, c.Name) : c.Name;
+  const cityRef = c => linked ? link(cityPath(c.Id), c.Name) : c.Name;
   if (d.X1 >= 0) return areaLatLon(d);
   const b = buildings.find(x => x.Discovery === d.Id);
   const city = b ? cities.find(c => c.Id === b.City) : null;
@@ -172,7 +182,7 @@ for (const s of sponsors) {
     table([
       ['직업', job],
       ['나라', nationName(s.Nation)],
-      ['자리', `${link(`cities/${s.City}`, cityName(s.City))} ${buildingName(s.City, s.Building)}`],
+      ['자리', `${link(cityPath(s.City), cityName(s.City))} ${buildingName(s.City, s.Building)}`],
       ['나오는 해', `${appear}년`],
       ['물러나는 해', s.Retire > 0 ? `${s.Retire}년` : ''],
       ['안목', `${s.Eye}`],
@@ -205,12 +215,12 @@ for (const c of cities) {
     tradeByCity.get(c.Id)?.length
       ? `## 교역소에서 파는 교역품\n\n| 교역품 | 분류 | 기준가 | 비고 |\n|---|---|---|---|\n${tradeByCity.get(c.Id).map(r => {
           const g = goods.find(x => x.Id === r.kind);
-          const note = r.special ? (r.from === c.Id ? '특산품' : `${link(`cities/${r.from}`, cityName(r.from))} 특산품`) : '';
+          const note = r.special ? (r.from === c.Id ? '특산품' : `${link(cityPath(r.from), cityName(r.from))} 특산품`) : '';
           return `| ${g ? link(goodsPath(g), g.Name) : goodsName(r.kind)} | ${g ? GOODS_CATS[g.Category] : ''} | ${r.price ?? ''} | ${note}${trade.Gate?.[r.kind] === false ? ' (처음에는 안 팖)' : ''} |`;
         }).join('\n')}`
       : '',
   ];
-  page(`cities/${c.Id}`, c.Name, body.join('\n\n'), c.Id);
+  page(cityPath(c.Id), c.Name, body.join('\n\n'), c.Id);
 }
 
 // ── 전체 목록 페이지 ────────────────────────────────────
@@ -234,10 +244,10 @@ listPage('items', '아이템', `아이템 ${items.length}가지.`,
 listPage('sponsors', '후원자', `후원자 ${sponsors.length}명.`,
   [['전체', ['이름', '도시', '직업', '안목', '재력', '취향'],
     sponsors.map(s => [faceSmall(s) + link(sponsorPath(s), s.Name), cityName(s.City), s.Job ?? jobOf.get(s.JobCode)?.job ?? '', `${s.Eye}`, won(s.Wealth), bits(s.Tastes, DISCOVERY_CATS).join(' · ')]) ]]);
-const cultures = [...new Set(cities.map(c => c.Culture || '기타'))];
+const cultures = CULTURES;
 listPage('cities', '도시', `도시 ${cities.length}곳 — 문화권마다.`,
   cultures.map(cu => [cu, ['도시', '위도 · 경도', '도서관', '후원자'],
-    cities.filter(c => (c.Culture || '기타') === cu).map(c => [link(`cities/${c.Id}`, c.Name), cityLatLon(c), c.HasLibrary ? '있음' : '', sponsors.filter(s => s.City === c.Id).map(s => s.Name).join(', ')]) ]));
+    cities.filter(c => (c.Culture || '기타') === cu).map(c => [link(cityPath(c.Id), c.Name), cityLatLon(c), c.HasLibrary ? '있음' : '', sponsors.filter(s => s.City === c.Id).map(s => s.Name).join(', ')]) ]));
 
 // ── 교역품 ──────────────────────────────────────────────
 // 어느 도시 교역소에서 파는지 — 지역 공통품 · 특산품을 도시마다 모은다(위 tradeByCity).
@@ -261,7 +271,7 @@ for (const g of goods) {
       ? `## 파는 교역소\n\n기준가가 저렴한 차례입니다. 실제 값은 시세 · 투자 · 도시 상태로 달라집니다.\n\n| 도시 | 위도 · 경도 | 기준가 | 비고 |\n|---|---|---|---|\n${where.map(w => {
           const c = cities.find(x => x.Id === w.city);
           const note = w.special ? (w.from === w.city ? '특산품' : `${cityName(w.from)} 특산품`) : '';
-          return `| ${link(`cities/${w.city}`, c?.Name ?? w.city)} | ${c ? cityLatLon(c) : ''} | ${w.price ?? ''} | ${note} |`;
+          return `| ${link(cityPath(w.city), c?.Name ?? w.city)} | ${c ? cityLatLon(c) : ''} | ${w.price ?? ''} | ${note} |`;
         }).join('\n')}`
       : '## 파는 교역소\n\n교역소에서 팔지 않습니다.',
   ];
@@ -287,7 +297,7 @@ const sidebar = [
   group('교역품', GOODS_CATS.map((_, i) => `c${i}`).filter((_, i) => goods.some(g => g.Category === i)),
         GOODS_CATS.filter((_, i) => goods.some(g => g.Category === i)), 'goods'),
   { label: '후원자', collapsed: true, items: [{ autogenerate: { directory: 'sponsors' } }] },
-  { label: '도시', collapsed: true, items: [{ autogenerate: { directory: 'cities' } }] },
+  group('도시', CULTURES.map((_, i) => `cu${i}`), CULTURES, 'cities'),
 ];
 writeFileSync('src/sidebar.json', JSON.stringify(sidebar, null, 2));
 console.log(`지었습니다: 발견물 ${discoveries.length} · 아이템 ${items.length} · 교역품 ${goods.length} · 후원자 ${sponsors.length} · 도시 ${cities.length}`);
