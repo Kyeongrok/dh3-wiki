@@ -312,7 +312,7 @@ for (const p of people) {
     '## 능력\n\n' + table(p.Stats.slice(0, 6).map((v, i) => [ABILITIES[i], `${Math.max(0, v - 1)}`])),
     skills.length ? '## 기능\n\n' + table(skills.map(([n, v]) => [n, `${v}`])) : '',
     langs.length ? '## 언어\n\n' + table(langs.map(([n, v]) => [n, `${v}`])) : '',
-    p.Id >= ADDED_FIRST ? ':::note\n원본에 없는, 리메이크에서 더한 항해사입니다.\n:::' : '',
+    p.Id >= ADDED_FIRST ? `:::note\n원본에 없는, 리메이크에서 더한 항해사입니다.${p.Hire === 1 ? ' 처음에는 이야기만 나눌 수 있고, 1500년부터 이 사람이 술집에서 청하는 부탁을 들어주면 고용할 수 있게 됩니다.' : ''}\n:::` : '',
   ];
   page(personPath(p), personName(p), body.join('\n\n'), p.Id);
 }
