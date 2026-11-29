@@ -154,9 +154,19 @@ for (const d of discoveries) {
 // ── 아이템 ──────────────────────────────────────────────
 function itemPath(i) { return `items/${ITEM_DIRS[i.Category] ?? 'etc'}/${i.Id}`; }
 const fromDiscovery = new Map(discoveries.filter(d => d.ItemId >= 0).map(d => [d.ItemId, d]));
+// 시장이 내놓는 아이템 — 도시마다 여덟 칸(게임 도시 구조체 +0x3C, 앱의 Market.StockOf).
+const marketStock = read('market-goods').Stock;
+const marketCities = new Map();
+marketStock.forEach((list, city) => {
+  for (const id of list) {
+    if (!marketCities.has(id)) marketCities.set(id, []);
+    marketCities.get(id).push(city);
+  }
+});
 for (const i of items) {
   const pic = `item/item-${String(i.Pic).padStart(3, '0')}.png`;
   const found = fromDiscovery.get(i.Id);
+  const sold = marketCities.get(i.Id) ?? [];
   const body = [
     i.Pic >= 0 && imgExists(pic) ? img(pic, i.Name) : '',
     itemText[i.Id] ?? '',
@@ -167,6 +177,12 @@ for (const i of items) {
       ['파는 값', i.SellList > 0 ? won(i.SellList) : ''],
       ['얻는 곳', found ? `발견물 ${link(discoveryPath(found), found.Name)}의 증거품` : ''],
     ]),
+    sold.length
+      ? `## 파는 도시\n\n그 도시 시장에서 삽니다. 값은 도시 시세에 따라 달라집니다.\n\n| 도시 | 위도 · 경도 |\n|---|---|\n${sold.map(c => {
+          const city = cities.find(x => x.Id === c);
+          return `| ${link(cityPath(c), city?.Name ?? c)} | ${city ? cityLatLon(city) : ''} |`;
+        }).join('\n')}`
+      : '',
   ];
   page(itemPath(i), i.Name, body.join('\n\n'), i.Id);
 }
@@ -212,6 +228,12 @@ for (const c of cities) {
     ]),
     here.length ? `## 건물\n\n${here.map(b => `- ${b.Name} (${b.Kind})${b.Discovery >= 0 ? ` — 발견물 ${link(discoveryPath(discoveries.find(d => d.Id === b.Discovery) ?? { Category: 0, Id: b.Discovery }), discoveries.find(d => d.Id === b.Discovery)?.Name ?? b.Discovery)}` : ''}`).join('\n')}` : '',
     seated.length ? `## 후원자\n\n${seated.map(s => `- ${faceSmall(s)}${link(sponsorPath(s), s.Name)} — ${buildingName(c.Id, s.Building)}`).join('\n')}` : '',
+    marketStock[c.Id]?.length
+      ? `## 시장에서 파는 아이템\n\n| 아이템 | 분류 | 사는 값 |\n|---|---|---|\n${marketStock[c.Id].map(id => {
+          const it = itemById.get(id);
+          return it ? `| ${link(itemPath(it), it.Name)} | ${ITEM_CATS[it.Category] ?? ''} | ${it.BuyList > 0 ? won(it.BuyList) : ''} |` : `| 아이템 ${id} | | |`;
+        }).join('\n')}`
+      : '',
     tradeByCity.get(c.Id)?.length
       ? `## 교역소에서 파는 교역품\n\n| 교역품 | 분류 | 기준가 | 비고 |\n|---|---|---|---|\n${tradeByCity.get(c.Id).map(r => {
           const g = goods.find(x => x.Id === r.kind);
@@ -239,8 +261,9 @@ listPage('discoveries', '발견물', `발견물 ${discoveries.length}가지 — 
     discoveries.filter(d => d.Category === c).sort((a, b) => b.Reward - a.Reward)
       .map(d => [link(discoveryPath(d), d.Name), placeOf(d, false), won(d.Reward), d.ItemId >= 0 && itemById.get(d.ItemId) ? itemById.get(d.ItemId).Name : '']) ]));
 listPage('items', '아이템', `아이템 ${items.length}가지.`,
-  ITEM_CATS.map((cat, c) => [cat, ['이름', '사는 값', '파는 값'],
-    items.filter(i => i.Category === c).map(i => [link(itemPath(i), i.Name), i.BuyList > 0 ? won(i.BuyList) : '', i.SellList > 0 ? won(i.SellList) : '']) ]));
+  ITEM_CATS.map((cat, c) => [cat, ['이름', '사는 값', '파는 값', '파는 도시'],
+    items.filter(i => i.Category === c).map(i => [link(itemPath(i), i.Name), i.BuyList > 0 ? won(i.BuyList) : '', i.SellList > 0 ? won(i.SellList) : '',
+      (marketCities.get(i.Id) ?? []).map(cityName).join(', ')]) ]));
 listPage('sponsors', '후원자', `후원자 ${sponsors.length}명.`,
   [['전체', ['이름', '도시', '직업', '안목', '재력', '취향'],
     sponsors.map(s => [faceSmall(s) + link(sponsorPath(s), s.Name), cityName(s.City), s.Job ?? jobOf.get(s.JobCode)?.job ?? '', `${s.Eye}`, won(s.Wealth), bits(s.Tastes, DISCOVERY_CATS).join(' · ')]) ]]);

@@ -13,7 +13,7 @@ if (!existsSync(join(src, 'exe-tables'))) {
 
 const tables = [
   'discoveries', 'discovery-descriptions', 'hints', 'items', 'item-descriptions',
-  'sponsors', 'sponsors-added', 'cities', 'cities-exe', 'nations', 'buildings', 'goods', 'trade-posts',
+  'sponsors', 'sponsors-added', 'cities', 'cities-exe', 'nations', 'buildings', 'goods', 'trade-posts', 'market-goods',
 ];
 mkdirSync('data', { recursive: true });
 for (const t of tables) cpSync(join(src, 'exe-tables', `${t}.json`), join('data', `${t}.json`));
