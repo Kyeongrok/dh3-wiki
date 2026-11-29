@@ -3,6 +3,7 @@
 // 베낀 것은 저장소에 넣어 둔다 — GitHub Actions 가 cds-helper 없이도 빌드할 수 있게.
 import { cpSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const src = resolve(process.argv[2] ?? '../cds/cds-helper');
 if (!existsSync(join(src, 'exe-tables'))) {
@@ -12,7 +13,7 @@ if (!existsSync(join(src, 'exe-tables'))) {
 
 const tables = [
   'discoveries', 'discovery-descriptions', 'hints', 'items', 'item-descriptions',
-  'sponsors', 'sponsors-added', 'cities', 'cities-exe', 'nations', 'buildings',
+  'sponsors', 'sponsors-added', 'cities', 'cities-exe', 'nations', 'buildings', 'goods', 'trade-posts',
 ];
 mkdirSync('data', { recursive: true });
 for (const t of tables) cpSync(join(src, 'exe-tables', `${t}.json`), join('data', `${t}.json`));
@@ -24,4 +25,6 @@ for (const [from, to] of pics) {
   for (const f of readdirSync(join(src, from)).filter(n => /\.(png|jpg)$/i.test(n)))
     cpSync(join(src, from, f), join(to, f));
 }
+// 원본 후원자 얼굴은 게임 자료(MALE.CDS · FEMALE.CDS)에서 그림으로 뽑는다.
+execFileSync('python', ['-I', 'scripts/export_faces.py', src], { stdio: 'inherit' });
 console.log(`베꼈습니다: 표 ${tables.length}개, 그림 폴더 ${pics.length}개`);

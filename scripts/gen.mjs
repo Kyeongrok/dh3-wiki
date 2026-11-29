@@ -1,5 +1,5 @@
 // data/*.json 으로 위키 페이지(src/content/docs/…)와 옆 목록(src/sidebar.json)을 짓는다.
-// 손으로 쓴 글(index.mdx, guides/)은 건드리지 않는다 — 지은 폴더(discoveries · items · sponsors · cities)만 지우고 다시 짓는다.
+// 손으로 쓴 글(index.mdx, guides/)은 건드리지 않는다 — 지은 폴더(discoveries · items · goods · sponsors · cities)만 지우고 다시 짓는다.
 import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { BASE } from '../site.config.mjs';
@@ -17,6 +17,8 @@ const cities = read('cities').Cities;
 const cityExe = read('cities-exe');
 const nations = read('nations').Nations;
 const { Buildings: buildings, LanguageNames: languages } = read('buildings');
+const { Items: goods, CategoryNames: GOODS_CATS } = read('goods');
+const trade = read('trade-posts');
 
 const DISCOVERY_CATS = ['지리', '역사', '보물', '종교', '교역품', '미신', '생물', '민족'];
 const DISCOVERY_DIRS = ['geography', 'history', 'treasure', 'religion', 'trade', 'superstition', 'creature', 'ethnicity'];
@@ -37,6 +39,56 @@ const link = (path, text) => `[${text}](${BASE}/${path}/)`;
 const img = (path, alt) => `![${alt}](${BASE}/img/${path})`;
 const imgExists = path => existsSync(join('public/img', path));
 
+// 후원자 얼굴 — 원본은 export_faces.py 가, 더한 것(9000~)은 sync-data.mjs 가 public/img/face 에 둔다.
+const facePath = s => `face/${s.IsFemale ? 'female' : 'male'}-${s.Face}.png`;
+const faceImg = s => imgExists(facePath(s)) ? img(facePath(s), s.Name) : '';
+// 표 · 목록 안에 넣는 작은 얼굴(40x48).
+const faceSmall = s => imgExists(facePath(s))
+  ? `<img src="${BASE}/img/${facePath(s)}" alt="" width="40" height="48" style="display:inline-block;vertical-align:middle;margin:0 .4em 0 0;image-rendering:pixelated" />`
+  : '';
+
+// ── 교역소 — 앱의 TradePost.RowsOf 와 같은 셈 ─────────────
+// 지역 공통품 5칸(그 도시 특산품과 같은 것은 빠지고 칸도 안 먹는다) + 그 도시 특산품 + 딸린 내륙 도시의 특산품.
+const COMMON_SLOTS = 5;
+const goodsName = k => goods.find(g => g.Id === k)?.Name ?? `교역품 ${k}`;
+const hasTradePost = city => buildings.some(b => b.City === city && b.Kind === '교역소');
+function tradeRows(city) {
+  const rows = [];
+  const region = trade.Region?.[city] ?? -1;
+  const special = trade.Special?.[city] ?? -1;
+  if (region >= 0) {
+    let cell = 0;
+    for (const kind of trade.Common?.[region] ?? []) {
+      if (kind === special) continue;
+      if (cell++ >= COMMON_SLOTS) break;
+      rows.push({ kind, from: city, price: trade.Prices?.[kind]?.[region], special: false });
+    }
+  }
+  if (special >= 0) rows.push({ kind: special, from: city, price: trade.SpecialPrice?.[city], special: true });
+  for (const inland of trade.Inland?.[city] ?? []) {
+    const k = trade.Special?.[inland] ?? -1;
+    if (k >= 0) rows.push({ kind: k, from: inland, price: trade.SpecialPrice?.[inland], special: true });
+  }
+  return rows;
+}
+const tradeByCity = new Map(cities.filter(c => hasTradePost(c.Id)).map(c => [c.Id, tradeRows(c.Id)]));
+const goodsPath = g => `goods/c${g.Category}/${g.Id}`;
+
+// 위도 · 경도 — 게임 지도는 2500 x 1250 칸이고 가운데 줄이 적도 · 본초 자오선이다(WorldMapHost.SpotText 와 같은 셈).
+const MAP_W = 2500, MAP_H = 1250;
+const latOf = y => 90 - y * 180 / MAP_H;
+const lonOf = x => (((x % MAP_W) + MAP_W) % MAP_W) * 360 / MAP_W - 180;
+const ns = v => `${v >= 0 ? '북위' : '남위'} ${Math.abs(v).toFixed(0)}`;
+const ew = v => `${v >= 0 ? '동경' : '서경'} ${Math.abs(v).toFixed(0)}`;
+const cityLatLon = c => `${ns(c.Latitude)} · ${ew(c.Longitude)}`;
+// 넓은 곳(신대륙처럼 칸이 많은 것)은 범위로, 좁은 곳은 가운데 한 점으로 적는다.
+function areaLatLon(d) {
+  const wide = d.X2 - d.X1 > 12 || d.Y2 - d.Y1 > 12;
+  if (!wide) return `${ns(latOf((d.Y1 + d.Y2) / 2))} · ${ew(lonOf((d.X1 + d.X2) / 2))}`;
+  const lat = [latOf(d.Y2), latOf(d.Y1)].map(v => v.toFixed(0)), lon = [lonOf(d.X1), lonOf(d.X2)].map(v => v.toFixed(0));
+  return `위도 ${lat[0]}~${lat[1]} · 경도 ${lon[0]}~${lon[1]} (넓은 지역)`;
+}
+
 function page(path, title, body, order, extra = '') {
   const file = join(DOCS, `${path}.md`);
   mkdirSync(join(file, '..'), { recursive: true });
@@ -49,11 +101,24 @@ function table(rows) {
   return ['| 항목 | 값 |', '|---|---|', ...rows.filter(r => r[1] !== undefined && r[1] !== '').map(([k, v]) => `| ${k} | ${v} |`)].join('\n');
 }
 
-for (const dir of ['discoveries', 'items', 'sponsors', 'cities']) rmSync(join(DOCS, dir), { recursive: true, force: true });
+for (const dir of ['discoveries', 'items', 'sponsors', 'cities', 'goods']) rmSync(join(DOCS, dir), { recursive: true, force: true });
 
 // ── 발견물 ──────────────────────────────────────────────
 const itemById = new Map(items.map(i => [i.Id, i]));
 const discoveryPath = d => `discoveries/${DISCOVERY_DIRS[d.Category] ?? 'etc'}/${d.Id}`;
+
+// 찾는 곳 — 바다 · 육지 자리면 위도 · 경도, 도시 건물이면 그 도시, 도시에 들어서면 찾는 것이면 그 도시다.
+function placeOf(d, linked = true) {
+  const cityRef = c => linked ? link(`cities/${c.Id}`, c.Name) : c.Name;
+  if (d.X1 >= 0) return areaLatLon(d);
+  const b = buildings.find(x => x.Discovery === d.Id);
+  const city = b ? cities.find(c => c.Id === b.City) : null;
+  if (city) return `${cityRef(city)} ${b.Name} (${cityLatLon(city)})`;
+  const at = (cityExe.Discoveries ?? []).findIndex(list => list.includes(d.Id));
+  const entry = at >= 0 ? cities.find(c => c.Id === at) : null;
+  if (entry) return `${cityRef(entry)}에 들어서면 (${cityLatLon(entry)})`;
+  return '';
+}
 for (const d of discoveries) {
   const hint = hints.find(h => h.Discovery === d.Hint && d.Hint >= 0);
   const item = d.ItemId >= 0 ? itemById.get(d.ItemId) : null;
@@ -66,6 +131,7 @@ for (const d of discoveries) {
       ['분류', DISCOVERY_CATS[d.Category]],
       ['보수', won(d.Reward)],
       ['증거품', item ? link(itemPath(item), item.Name) : '없음'],
+      ['위치', placeOf(d)],
       ['찾는 곳', d.OnLand ? '육지' : '바다'],
       ['처음부터 열림', d.OpenAtStart ? '예' : '아니오 (힌트나 계약이 있어야 함)'],
       ['한 번만 발견', d.Once ? '예' : '아니오'],
@@ -99,7 +165,7 @@ for (const i of items) {
 const sponsorPath = s => `sponsors/${s.Index}`;
 for (const s of sponsors) {
   const job = s.Job ?? jobOf.get(s.JobCode)?.job ?? '';
-  const face = s.Face >= 9000 && imgExists(`face/male-${s.Face}.png`) ? img(`face/male-${s.Face}.png`, s.Name) : '';
+  const face = faceImg(s);
   const appear = FIRST_YEAR + (s.Appear ?? 0);
   const body = [
     face,
@@ -129,13 +195,20 @@ for (const c of cities) {
     table([
       ['문화권', c.Culture || '—'],
       ['처음 나라', nation !== undefined && nation >= 0 ? nationName(nation) : ''],
-      ['위도 · 경도', `${c.Latitude} · ${c.Longitude}`],
+      ['위도 · 경도', cityLatLon(c)],
       ['규모', cityExe.Scales?.[c.Id] !== undefined ? `${cityExe.Scales[c.Id]}` : ''],
       ['도서관', c.HasLibrary ? '있음' : '없음'],
       ['조합', c.HasGuild ? '있음' : '없음'],
     ]),
     here.length ? `## 건물\n\n${here.map(b => `- ${b.Name} (${b.Kind})${b.Discovery >= 0 ? ` — 발견물 ${link(discoveryPath(discoveries.find(d => d.Id === b.Discovery) ?? { Category: 0, Id: b.Discovery }), discoveries.find(d => d.Id === b.Discovery)?.Name ?? b.Discovery)}` : ''}`).join('\n')}` : '',
-    seated.length ? `## 후원자\n\n${seated.map(s => `- ${link(sponsorPath(s), s.Name)} — ${buildingName(c.Id, s.Building)}`).join('\n')}` : '',
+    seated.length ? `## 후원자\n\n${seated.map(s => `- ${faceSmall(s)}${link(sponsorPath(s), s.Name)} — ${buildingName(c.Id, s.Building)}`).join('\n')}` : '',
+    tradeByCity.get(c.Id)?.length
+      ? `## 교역소에서 파는 교역품\n\n| 교역품 | 분류 | 기준가 | 비고 |\n|---|---|---|---|\n${tradeByCity.get(c.Id).map(r => {
+          const g = goods.find(x => x.Id === r.kind);
+          const note = r.special ? (r.from === c.Id ? '특산품' : `${link(`cities/${r.from}`, cityName(r.from))} 특산품`) : '';
+          return `| ${g ? link(goodsPath(g), g.Name) : goodsName(r.kind)} | ${g ? GOODS_CATS[g.Category] : ''} | ${r.price ?? ''} | ${note}${trade.Gate?.[r.kind] === false ? ' (처음에는 안 팖)' : ''} |`;
+        }).join('\n')}`
+      : '',
   ];
   page(`cities/${c.Id}`, c.Name, body.join('\n\n'), c.Id);
 }
@@ -152,19 +225,55 @@ ${rows.map(r => `| ${r.join(' | ')} |`).join('\n')}`)];
   page(`${path}/index`, title, body.join('\n\n'), 0, '  label: 전체 목록');
 }
 listPage('discoveries', '발견물', `발견물 ${discoveries.length}가지 — 분류마다 보수 차례입니다.`,
-  DISCOVERY_CATS.map((cat, c) => [cat, ['이름', '보수', '증거품'],
+  DISCOVERY_CATS.map((cat, c) => [cat, ['이름', '위치', '보수', '증거품'],
     discoveries.filter(d => d.Category === c).sort((a, b) => b.Reward - a.Reward)
-      .map(d => [link(discoveryPath(d), d.Name), won(d.Reward), d.ItemId >= 0 && itemById.get(d.ItemId) ? itemById.get(d.ItemId).Name : '']) ]));
+      .map(d => [link(discoveryPath(d), d.Name), placeOf(d, false), won(d.Reward), d.ItemId >= 0 && itemById.get(d.ItemId) ? itemById.get(d.ItemId).Name : '']) ]));
 listPage('items', '아이템', `아이템 ${items.length}가지.`,
   ITEM_CATS.map((cat, c) => [cat, ['이름', '사는 값', '파는 값'],
     items.filter(i => i.Category === c).map(i => [link(itemPath(i), i.Name), i.BuyList > 0 ? won(i.BuyList) : '', i.SellList > 0 ? won(i.SellList) : '']) ]));
 listPage('sponsors', '후원자', `후원자 ${sponsors.length}명.`,
   [['전체', ['이름', '도시', '직업', '안목', '재력', '취향'],
-    sponsors.map(s => [link(sponsorPath(s), s.Name), cityName(s.City), s.Job ?? jobOf.get(s.JobCode)?.job ?? '', `${s.Eye}`, won(s.Wealth), bits(s.Tastes, DISCOVERY_CATS).join(' · ')]) ]]);
+    sponsors.map(s => [faceSmall(s) + link(sponsorPath(s), s.Name), cityName(s.City), s.Job ?? jobOf.get(s.JobCode)?.job ?? '', `${s.Eye}`, won(s.Wealth), bits(s.Tastes, DISCOVERY_CATS).join(' · ')]) ]]);
 const cultures = [...new Set(cities.map(c => c.Culture || '기타'))];
 listPage('cities', '도시', `도시 ${cities.length}곳 — 문화권마다.`,
-  cultures.map(cu => [cu, ['도시', '도서관', '후원자'],
-    cities.filter(c => (c.Culture || '기타') === cu).map(c => [link(`cities/${c.Id}`, c.Name), c.HasLibrary ? '있음' : '', sponsors.filter(s => s.City === c.Id).map(s => s.Name).join(', ')]) ]));
+  cultures.map(cu => [cu, ['도시', '위도 · 경도', '도서관', '후원자'],
+    cities.filter(c => (c.Culture || '기타') === cu).map(c => [link(`cities/${c.Id}`, c.Name), cityLatLon(c), c.HasLibrary ? '있음' : '', sponsors.filter(s => s.City === c.Id).map(s => s.Name).join(', ')]) ]));
+
+// ── 교역품 ──────────────────────────────────────────────
+// 어느 도시 교역소에서 파는지 — 지역 공통품 · 특산품을 도시마다 모은다(위 tradeByCity).
+const soldIn = new Map();
+for (const [city, rows] of tradeByCity)
+  for (const r of rows) {
+    if (!soldIn.has(r.kind)) soldIn.set(r.kind, []);
+    soldIn.get(r.kind).push({ city, ...r });
+  }
+for (const g of goods) {
+  const where = (soldIn.get(g.Id) ?? []).sort((a, b) => (a.price ?? 999) - (b.price ?? 999));
+  const pic = `item/item-${String(g.Pic).padStart(3, '0')}.png`;
+  const body = [
+    g.Pic >= 0 && imgExists(pic) ? img(pic, g.Name) : '',
+    table([
+      ['분류', GOODS_CATS[g.Category]],
+      ['무게', `${g.Weight}`],
+      ['처음부터 팖', trade.Gate?.[g.Id] === false ? '아니오 (발견하면 팔기 시작함)' : '예'],
+    ]),
+    where.length
+      ? `## 파는 교역소\n\n기준가가 싼 차례입니다. 실제 값은 시세 · 투자 · 도시 상태로 달라집니다.\n\n| 도시 | 위도 · 경도 | 기준가 | 비고 |\n|---|---|---|---|\n${where.map(w => {
+          const c = cities.find(x => x.Id === w.city);
+          const note = w.special ? (w.from === w.city ? '특산품' : `${cityName(w.from)} 특산품`) : '';
+          return `| ${link(`cities/${w.city}`, c?.Name ?? w.city)} | ${c ? cityLatLon(c) : ''} | ${w.price ?? ''} | ${note} |`;
+        }).join('\n')}`
+      : '## 파는 교역소\n\n교역소에서 팔지 않습니다.',
+  ];
+  page(goodsPath(g), g.Name, body.join('\n\n'), g.Id);
+}
+listPage('goods', '교역품', `교역품 ${goods.length}가지 — 분류마다. 파는 곳 수는 그 교역품을 파는 교역소 수입니다.`,
+  GOODS_CATS.map((cat, c) => [cat, ['교역품', '무게', '파는 곳', '가장 싼 기준가'],
+    goods.filter(g => g.Category === c).map(g => {
+      const where = soldIn.get(g.Id) ?? [];
+      const cheapest = where.length ? Math.min(...where.map(w => w.price ?? 999)) : null;
+      return [link(goodsPath(g), g.Name), `${g.Weight}`, `${where.length}곳`, cheapest ?? ''];
+    })]).filter(([, , rows]) => rows.length));
 
 // ── 옆 목록 ─────────────────────────────────────────────
 const group = (label, dirs, names, root) => ({
@@ -175,8 +284,10 @@ const sidebar = [
   { label: '안내', items: [{ label: '처음에', link: '/' }] },
   group('발견물', DISCOVERY_DIRS, DISCOVERY_CATS, 'discoveries'),
   group('아이템', ITEM_DIRS, ITEM_CATS, 'items'),
+  group('교역품', GOODS_CATS.map((_, i) => `c${i}`).filter((_, i) => goods.some(g => g.Category === i)),
+        GOODS_CATS.filter((_, i) => goods.some(g => g.Category === i)), 'goods'),
   { label: '후원자', collapsed: true, items: [{ autogenerate: { directory: 'sponsors' } }] },
   { label: '도시', collapsed: true, items: [{ autogenerate: { directory: 'cities' } }] },
 ];
 writeFileSync('src/sidebar.json', JSON.stringify(sidebar, null, 2));
-console.log(`지었습니다: 발견물 ${discoveries.length} · 아이템 ${items.length} · 후원자 ${sponsors.length} · 도시 ${cities.length}`);
+console.log(`지었습니다: 발견물 ${discoveries.length} · 아이템 ${items.length} · 교역품 ${goods.length} · 후원자 ${sponsors.length} · 도시 ${cities.length}`);
