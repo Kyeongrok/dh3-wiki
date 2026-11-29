@@ -13,10 +13,12 @@ if (!existsSync(join(src, 'exe-tables'))) {
 
 const tables = [
   'discoveries', 'discovery-descriptions', 'hints', 'items', 'item-descriptions',
-  'sponsors', 'sponsors-added', 'cities', 'cities-exe', 'nations', 'buildings', 'goods', 'trade-posts', 'market-goods',
+  'sponsors', 'sponsors-added', 'cities', 'cities-exe', 'nations', 'buildings', 'goods', 'trade-posts', 'market-goods', 'persons-added', 'person-templates',
 ];
 mkdirSync('data', { recursive: true });
 for (const t of tables) cpSync(join(src, 'exe-tables', `${t}.json`), join('data', `${t}.json`));
+// 인물 표(281명)는 exe-tables 가 아니라 CdsHelper/persons.json 에 같이 깔린다.
+cpSync(join(src, 'CdsHelper', 'persons.json'), join('data', 'persons.json'));
 
 // 그림 — 발견물(dstill), 아이템(item), 더한 후원자 얼굴(face).
 const pics = [['asset/dstill', 'public/img/dstill'], ['asset/item', 'public/img/item'], ['asset/face', 'public/img/face']];

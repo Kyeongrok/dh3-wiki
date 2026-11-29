@@ -111,7 +111,7 @@ function table(rows) {
   return ['| 항목 | 값 |', '|---|---|', ...rows.filter(r => r[1] !== undefined && r[1] !== '').map(([k, v]) => `| ${k} | ${v} |`)].join('\n');
 }
 
-for (const dir of ['discoveries', 'items', 'sponsors', 'cities', 'goods']) rmSync(join(DOCS, dir), { recursive: true, force: true });
+for (const dir of ['discoveries', 'items', 'sponsors', 'cities', 'goods', 'persons']) rmSync(join(DOCS, dir), { recursive: true, force: true });
 
 // ── 발견물 ──────────────────────────────────────────────
 const itemById = new Map(items.map(i => [i.Id, i]));
@@ -272,6 +272,57 @@ listPage('cities', '도시', `도시 ${cities.length}곳 — 문화권마다.`,
   cultures.map(cu => [cu, ['도시', '위도 · 경도', '도서관', '후원자'],
     cities.filter(c => (c.Culture || '기타') === cu).map(c => [link(cityPath(c.Id), c.Name), cityLatLon(c), c.HasLibrary ? '있음' : '', sponsors.filter(s => s.City === c.Id).map(s => s.Name).join(', ')]) ]));
 
+// ── 항해사 ──────────────────────────────────────────────
+// 인물 표(281명, CdsHelper/persons.json)와 더한 인물(persons-added.json, 286번부터) — 직업 · 나라 · 얼굴은 인물 밑표에서.
+const personTable = JSON.parse(readFileSync(join('data', 'persons.json'), 'utf8').replace(/^﻿/, ''));
+const templates = read('person-templates').Rows;
+const added = read('persons-added').People;
+const ADDED_FIRST = 286;
+const ABILITIES = ['체력', '지력', '무력', '매력', '운', '신앙심'];
+const SKILLS = ['항해술', '운용술', '검술', '포술', '사격술', '의학', '웅변', '측량', '역사학', '회계', '조선기술', '신학', '과학'];
+const HIRE = { 0: '역사 항해자', 1: '대화만', 2: '고용 가능', 4: '누적 캐릭터' };
+const JOBS = [...new Set(templates.map(t => t.JobName).filter(Boolean))];
+const personName = p => p.First && p.Last ? `${p.First}·${p.Last}` : p.First || p.Last;
+const people = [
+  ...personTable.People.filter(p => p.Id < 276 && personName(p) && !/^\d+$/.test(personName(p)))
+    .map(p => ({ ...p, t: templates.find(t => t.Id === p.Id) })),
+  ...added.map((p, i) => ({ ...p, Id: ADDED_FIRST + i, t: { Nation: p.Nation, JobName: p.JobName, Face: p.Face, Female: p.Female } }))
+    .filter(p => p.Appear !== 0),
+].filter(p => p.t);
+const personPath = p => `persons/j${Math.max(0, JOBS.indexOf(p.t.JobName))}/${p.Id}`;
+const personFace = p => `face/${p.t.Female ? 'female' : 'male'}-${p.t.Face}.png`;
+const born = p => personTable.Year - p.Age;
+for (const p of people) {
+  const face = imgExists(personFace(p))
+    ? `<img src="${BASE}/img/${personFace(p)}" alt="${personName(p)}" width="160" height="192" style="image-rendering:pixelated" />` : '';
+  const skills = p.Skills.map((v, i) => [SKILLS[i], v]).filter(([n, v]) => n && v > 0 && v < 255);
+  const langs = p.Languages.map((v, i) => [languages[i], v]).filter(([n, v]) => n && v > 0 && v < 255);
+  const from = born(p) + 18, to = born(p) + 60;
+  const body = [
+    face,
+    table([
+      ['직업', p.t.JobName],
+      ['나라', nationName(p.t.Nation)],
+      ['상태', HIRE[p.Hire] ?? ''],
+      ['태어난 해', `${born(p)}년`],
+      ['나와 다니는 해', `${from}~${to}년 (18~60살)`],
+      ['처음 자리', p.City >= 0 ? `${link(cityPath(p.City), cityName(p.City))} ${p.Building === 4 ? '술집' : p.Building === 5 ? '여관' : ''}` : '떠돌아다님'],
+      ['계약금 밑값', p.Fee > 0 ? won(p.Fee) : ''],
+    ]),
+    '## 능력\n\n' + table(p.Stats.slice(0, 6).map((v, i) => [ABILITIES[i], `${Math.max(0, v - 1)}`])),
+    skills.length ? '## 기능\n\n' + table(skills.map(([n, v]) => [n, `${v}`])) : '',
+    langs.length ? '## 언어\n\n' + table(langs.map(([n, v]) => [n, `${v}`])) : '',
+    p.Id >= ADDED_FIRST ? ':::note\n원본에 없는, 리메이크에서 더한 항해사입니다.\n:::' : '',
+  ];
+  page(personPath(p), personName(p), body.join('\n\n'), p.Id);
+}
+const faceTiny = p => imgExists(personFace(p))
+  ? `<img src="${BASE}/img/${personFace(p)}" alt="" width="40" height="48" style="display:inline-block;vertical-align:middle;margin:0 .4em 0 0;image-rendering:pixelated" />` : '';
+listPage('persons', '항해사', `항해사 ${people.length}명 — 직업마다. 무력 · 지력은 게임에서 쓰는 값입니다.`,
+  JOBS.map((job, j) => [job, ['이름', '나라', '상태', '무력', '지력', '태어난 해'],
+    people.filter(p => p.t.JobName === job).map(p => [faceTiny(p) + link(personPath(p), personName(p)), nationName(p.t.Nation),
+      HIRE[p.Hire] ?? '', `${Math.max(0, p.Stats[2] - 1)}`, `${Math.max(0, p.Stats[1] - 1)}`, `${born(p)}`])]).filter(([, , rows]) => rows.length));
+
 // ── 교역품 ──────────────────────────────────────────────
 // 어느 도시 교역소에서 파는지 — 지역 공통품 · 특산품을 도시마다 모은다(위 tradeByCity).
 const soldIn = new Map();
@@ -319,6 +370,7 @@ const sidebar = [
   group('아이템', ITEM_DIRS, ITEM_CATS, 'items'),
   group('교역품', GOODS_CATS.map((_, i) => `c${i}`).filter((_, i) => goods.some(g => g.Category === i)),
         GOODS_CATS.filter((_, i) => goods.some(g => g.Category === i)), 'goods'),
+  group('항해사', JOBS.map((_, j) => `j${j}`).filter((_, j) => people.some(p => p.t.JobName === JOBS[j])), JOBS.filter(job => people.some(p => p.t.JobName === job)), 'persons'),
   { label: '후원자', collapsed: true, items: [{ autogenerate: { directory: 'sponsors' } }] },
   group('도시', CULTURES.map((_, i) => `cu${i}`), CULTURES, 'cities'),
 ];

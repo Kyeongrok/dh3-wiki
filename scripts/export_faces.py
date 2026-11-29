@@ -33,6 +33,10 @@ def main():
         with open(os.path.join('data', name + '.json'), encoding='utf-8') as f:
             sponsors += json.load(f)['Data']['Sponsors']
     want = {(s['IsFemale'], s['Face']) for s in sponsors if 0 <= s['Face'] < 9000}
+    # 항해사 얼굴 — 인물 밑표(person-templates)의 얼굴 · 여자 칸
+    with open(os.path.join('data', 'person-templates.json'), encoding='utf-8-sig') as f:
+        for t in json.load(f)['Data']['Rows']:
+            if 0 <= t['Face'] < 9000: want.add((t.get('Female', False), t['Face']))
 
     archives = {}
     done = 0
