@@ -258,7 +258,7 @@ for (const g of goods) {
       ['처음부터 팖', trade.Gate?.[g.Id] === false ? '아니오 (발견하면 팔기 시작함)' : '예'],
     ]),
     where.length
-      ? `## 파는 교역소\n\n기준가가 싼 차례입니다. 실제 값은 시세 · 투자 · 도시 상태로 달라집니다.\n\n| 도시 | 위도 · 경도 | 기준가 | 비고 |\n|---|---|---|---|\n${where.map(w => {
+      ? `## 파는 교역소\n\n기준가가 저렴한 차례입니다. 실제 값은 시세 · 투자 · 도시 상태로 달라집니다.\n\n| 도시 | 위도 · 경도 | 기준가 | 비고 |\n|---|---|---|---|\n${where.map(w => {
           const c = cities.find(x => x.Id === w.city);
           const note = w.special ? (w.from === w.city ? '특산품' : `${cityName(w.from)} 특산품`) : '';
           return `| ${link(`cities/${w.city}`, c?.Name ?? w.city)} | ${c ? cityLatLon(c) : ''} | ${w.price ?? ''} | ${note} |`;
@@ -268,7 +268,7 @@ for (const g of goods) {
   page(goodsPath(g), g.Name, body.join('\n\n'), g.Id);
 }
 listPage('goods', '교역품', `교역품 ${goods.length}가지 — 분류마다. 파는 곳 수는 그 교역품을 파는 교역소 수입니다.`,
-  GOODS_CATS.map((cat, c) => [cat, ['교역품', '무게', '파는 곳', '가장 싼 기준가'],
+  GOODS_CATS.map((cat, c) => [cat, ['교역품', '무게', '파는 곳', '가장 저렴한 기준가'],
     goods.filter(g => g.Category === c).map(g => {
       const where = soldIn.get(g.Id) ?? [];
       const cheapest = where.length ? Math.min(...where.map(w => w.price ?? 999)) : null;
